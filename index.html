@@ -1,0 +1,1045 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<title>$→₽ + Units Scanner</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/tesseract.js/4.1.1/tesseract.min.js"></script>
+<style>
+  :root{
+    --bg:#0a0e14;
+    --panel:#121826;
+    --panel2:#1a2233;
+    --accent:#22c55e;
+    --accent2:#3b82f6;
+    --gold:#d4af37;
+    --text:#e8edf4;
+    --muted:#8b97ad;
+    --danger:#ef4444;
+    --border:#2a3447;
+  }
+  *{box-sizing:border-box; -webkit-tap-highlight-color:transparent;}
+  html,body{
+    margin:0; padding:0; height:100%; background:var(--bg); color:var(--text);
+    font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;
+    overflow:hidden; overscroll-behavior:none;
+  }
+  #app{display:flex; flex-direction:column; height:100vh; height:100dvh;}
+
+  /* HEADER */
+  header{
+    padding:10px 14px; display:flex; align-items:center; justify-content:space-between;
+    background:linear-gradient(180deg, var(--panel), rgba(18,24,38,0.9));
+    border-bottom:1px solid var(--border); z-index:20;
+  }
+  header h1{font-size:15px; margin:0; font-weight:600; display:flex; align-items:center; gap:8px;}
+  header h1 .ico{font-size:18px;}
+  #rateBadge{
+    font-size:11px; color:var(--muted); background:var(--panel2); padding:4px 10px;
+    border-radius:20px; border:1px solid var(--border); display:flex; align-items:center; gap:6px;
+    cursor:pointer; white-space:nowrap;
+  }
+  #rateBadge.live{color:var(--accent);}
+  #rateBadge .dot{width:6px; height:6px; border-radius:50%; background:var(--muted);}
+  #rateBadge.live .dot{background:var(--accent); box-shadow:0 0 6px var(--accent);}
+
+  /* MODE TABS */
+  #modeTabs{
+    display:flex; gap:6px; padding:8px 10px; background:var(--panel);
+    border-bottom:1px solid var(--border); z-index:20;
+  }
+  .modeBtn{
+    flex:1; padding:9px 4px; border-radius:10px; border:1px solid var(--border);
+    background:var(--panel2); color:var(--muted); font-size:12.5px; font-weight:500;
+    display:flex; flex-direction:column; align-items:center; gap:2px; cursor:pointer;
+  }
+  .modeBtn .ico{font-size:16px;}
+  .modeBtn.active{background:linear-gradient(135deg, var(--accent2), #2563eb); color:#fff; border-color:var(--accent2);}
+
+  /* MAIN VIEW */
+  #main{flex:1; position:relative; overflow:hidden; background:#000;}
+  .view{position:absolute; inset:0; display:none;}
+  .view.active{display:flex; flex-direction:column;}
+
+  /* CAMERA VIEW */
+  #cameraView{}
+  #camWrap{position:relative; flex:1; overflow:hidden; background:#000;}
+  #video{width:100%; height:100%; object-fit:cover; display:block;}
+  #overlayCanvas{position:absolute; inset:0; width:100%; height:100%; pointer-events:none;}
+  #scanFrame{
+    position:absolute; left:6%; right:6%; top:30%; bottom:30%;
+    border:2px solid rgba(34,197,94,0.7); border-radius:14px;
+    box-shadow:0 0 0 2000px rgba(0,0,0,0.35);
+    pointer-events:none;
+  }
+  #scanFrame::before, #scanFrame::after{
+    content:''; position:absolute; width:22px; height:22px; border-color:var(--accent); border-style:solid;
+  }
+  #scanLine{
+    position:absolute; left:0; right:0; height:2px; background:linear-gradient(90deg, transparent, var(--accent), transparent);
+    top:0; animation:scanmove 2.2s ease-in-out infinite; box-shadow:0 0 8px var(--accent);
+  }
+  @keyframes scanmove{0%{top:6%;}50%{top:92%;}100%{top:6%;}}
+
+  #camControls{
+    position:absolute; bottom:0; left:0; right:0; padding:14px 16px calc(14px + env(safe-area-inset-bottom));
+    display:flex; align-items:center; justify-content:space-between; z-index:10;
+    background:linear-gradient(0deg, rgba(0,0,0,0.65), transparent);
+  }
+  .roundBtn{
+    width:48px; height:48px; border-radius:50%; background:rgba(20,26,38,0.75); border:1px solid rgba(255,255,255,0.15);
+    color:#fff; font-size:19px; display:flex; align-items:center; justify-content:center; cursor:pointer;
+  }
+  .roundBtn.on{background:var(--accent); color:#08130a;}
+  #shutterBtn{
+    width:68px; height:68px; border-radius:50%; background:#fff; border:4px solid rgba(255,255,255,0.35);
+    display:flex; align-items:center; justify-content:center; cursor:pointer;
+  }
+  #shutterBtn .inner{width:54px; height:54px; border-radius:50%; background:var(--accent); transition:.15s;}
+  #shutterBtn.busy .inner{background:var(--gold); animation:pulse 1s infinite;}
+  @keyframes pulse{0%,100%{opacity:1;}50%{opacity:.5;}}
+  #zoomRow{
+    position:absolute; bottom:104px; left:50%; transform:translateX(-50%);
+    background:rgba(20,26,38,0.75); border-radius:20px; padding:6px 14px; display:flex; gap:10px; align-items:center;
+  }
+  #zoomSlider{width:120px;}
+  #liveToggle{
+    position:absolute; top:12px; right:12px; z-index:10;
+    background:rgba(20,26,38,0.8); border:1px solid var(--border); color:var(--text);
+    font-size:11px; padding:6px 12px; border-radius:16px; display:flex; align-items:center; gap:6px;
+  }
+  #liveToggle.on{color:var(--accent); border-color:var(--accent);}
+
+  /* PHOTO/UPLOAD VIEW */
+  #photoView, #urlView{padding:16px; overflow-y:auto;}
+  .dropZone{
+    border:2px dashed var(--border); border-radius:16px; padding:40px 20px; text-align:center;
+    color:var(--muted); cursor:pointer; background:var(--panel);
+  }
+  .dropZone .ico{font-size:38px; display:block; margin-bottom:10px;}
+  #photoPreviewWrap{margin-top:14px; border-radius:14px; overflow:hidden; border:1px solid var(--border); display:none;}
+  #photoPreviewWrap img{width:100%; display:block;}
+  .actionBtn{
+    width:100%; padding:13px; border-radius:12px; border:none; font-size:14.5px; font-weight:600;
+    background:linear-gradient(135deg, var(--accent2), #2563eb); color:#fff; cursor:pointer; margin-top:12px;
+  }
+  .actionBtn:disabled{opacity:.5;}
+  .actionBtn.secondary{background:var(--panel2); border:1px solid var(--border); color:var(--text);}
+
+  /* TEXT INPUT VIEW */
+  #urlView textarea{
+    width:100%; min-height:140px; background:var(--panel); border:1px solid var(--border); border-radius:12px;
+    color:var(--text); padding:12px; font-size:14px; resize:vertical;
+  }
+  #urlView label{font-size:12px; color:var(--muted); display:block; margin-bottom:6px;}
+
+  /* RESULTS PANEL */
+  #resultsPanel{
+    background:var(--panel); border-top:1px solid var(--border); max-height:46%; overflow-y:auto;
+    transition:max-height .25s;
+  }
+  #resultsPanel.empty{max-height:0; overflow:hidden;}
+  #resultsHeader{
+    padding:10px 14px; display:flex; justify-content:space-between; align-items:center;
+    border-bottom:1px solid var(--border); position:sticky; top:0; background:var(--panel); z-index:5;
+  }
+  #resultsHeader span{font-size:12.5px; color:var(--muted); font-weight:600; letter-spacing:.3px;}
+  #clearResults{font-size:11px; color:var(--danger); cursor:pointer; background:none; border:none;}
+  #resultsList{padding:8px 10px;}
+  .resultCard{
+    background:var(--panel2); border:1px solid var(--border); border-radius:12px; padding:10px 12px; margin-bottom:8px;
+    display:flex; align-items:center; justify-content:space-between; gap:10px;
+    animation:slideIn .25s ease;
+  }
+  @keyframes slideIn{from{opacity:0; transform:translateY(6px);} to{opacity:1; transform:translateY(0);}}
+  .resultCard .left{display:flex; flex-direction:column; gap:2px; min-width:0;}
+  .resultCard .orig{font-size:11.5px; color:var(--muted);}
+  .resultCard .orig b{color:var(--text); font-weight:600;}
+  .resultCard .conv{font-size:17px; font-weight:700;}
+  .resultCard.price .conv{color:var(--gold);}
+  .resultCard.weight .conv{color:var(--accent);}
+  .resultCard.length .conv{color:var(--accent2);}
+  .resultCard.volume .conv{color:#a78bfa;}
+  .resultCard.gas .conv{color:#f97316;}
+  .resultCard .tag{
+    font-size:9.5px; text-transform:uppercase; letter-spacing:.5px; padding:3px 7px; border-radius:6px;
+    background:rgba(255,255,255,0.06); color:var(--muted); white-space:nowrap;
+  }
+  #emptyState{padding:30px 16px; text-align:center; color:var(--muted); font-size:13px;}
+  #rawTextToggle{font-size:11px; color:var(--accent2); text-align:center; padding:8px; cursor:pointer;}
+  #rawText{
+    display:none; padding:10px 14px; font-size:11.5px; color:var(--muted); white-space:pre-wrap;
+    border-top:1px solid var(--border); background:rgba(0,0,0,0.2);
+  }
+
+  #toast{
+    position:fixed; top:14px; left:50%; transform:translateX(-50%) translateY(-60px); z-index:100;
+    background:var(--panel2); border:1px solid var(--border); padding:9px 16px; border-radius:20px;
+    font-size:12.5px; transition:transform .3s; box-shadow:0 4px 16px rgba(0,0,0,0.4);
+  }
+  #toast.show{transform:translateX(-50%) translateY(0);}
+
+  /* ── UNITS VIEW ─────────────────────────────────────────── */
+  #unitsView{overflow-y:auto; padding:12px 10px 120px;}
+  .catSection{margin-bottom:18px;}
+  .catTitle{
+    font-size:10px; font-weight:700; letter-spacing:1.2px; text-transform:uppercase;
+    color:var(--muted); padding:0 4px 8px; display:flex; align-items:center; gap:7px;
+  }
+  .catTitle::after{content:''; flex:1; height:1px; background:var(--border);}
+  .unitsGrid{display:grid; grid-template-columns:repeat(3,1fr); gap:8px;}
+  .unitCard{
+    background:var(--panel2); border:1px solid var(--border); border-radius:14px;
+    padding:11px 8px 10px; display:flex; flex-direction:column; align-items:center;
+    gap:4px; cursor:pointer; transition:transform .15s, border-color .15s, box-shadow .15s;
+    position:relative; overflow:hidden; user-select:none;
+  }
+  .unitCard::before{
+    content:''; position:absolute; inset:0; opacity:0;
+    transition:opacity .2s;
+  }
+  .unitCard:active{transform:scale(.94);}
+  .unitCard.selected{border-color:transparent; box-shadow:0 0 0 2px var(--uc);}
+  .unitCard.selected::before{opacity:.1;}
+  .unitCard .uc-ico{font-size:22px; line-height:1;}
+  .unitCard .uc-sym{
+    font-size:13px; font-weight:800; color:var(--text); letter-spacing:-.3px;
+    text-align:center; line-height:1.1;
+  }
+  .unitCard .uc-name{font-size:9.5px; color:var(--muted); text-align:center; line-height:1.2;}
+  .unitCard .uc-arrow{
+    font-size:9px; color:var(--muted); margin-top:2px;
+    display:flex; align-items:center; gap:3px;
+  }
+  .unitCard .uc-arrow b{color:var(--uc, var(--text)); font-size:9.5px;}
+
+  /* color variants per category */
+  .cat-price  .unitCard{--uc:#d4af37;}
+  .cat-weight .unitCard{--uc:#22c55e;}
+  .cat-length .unitCard{--uc:#3b82f6;}
+  .cat-volume .unitCard{--uc:#a78bfa;}
+  .cat-speed  .unitCard{--uc:#f97316;}
+
+  .unitCard::before{background:var(--uc, #fff);}
+
+  /* BOTTOM SHEET CONVERTER */
+  #convSheet{
+    position:fixed; bottom:0; left:0; right:0; z-index:200;
+    background:var(--panel); border-top:2px solid var(--border);
+    border-radius:22px 22px 0 0; padding:0 16px calc(20px + env(safe-area-inset-bottom));
+    transform:translateY(100%); transition:transform .3s cubic-bezier(.32,1.2,.5,1);
+    box-shadow:0 -8px 40px rgba(0,0,0,.5);
+  }
+  #convSheet.open{transform:translateY(0);}
+  #convSheetHandle{width:38px; height:4px; background:var(--border); border-radius:2px; margin:10px auto 14px;}
+  #convSheetTitle{
+    font-size:13px; font-weight:700; text-align:center; margin-bottom:12px;
+    display:flex; align-items:center; justify-content:center; gap:8px;
+  }
+  #convSheetTitle .ico{font-size:22px;}
+  #convInputWrap{
+    background:var(--panel2); border:1px solid var(--border); border-radius:14px;
+    display:flex; align-items:center; padding:0 14px; margin-bottom:14px;
+  }
+  #convInput{
+    flex:1; background:none; border:none; color:var(--text); font-size:26px; font-weight:700;
+    padding:14px 0; outline:none; min-width:0;
+  }
+  #convInputUnit{font-size:13px; color:var(--muted); white-space:nowrap; margin-left:8px;}
+  #convResults{display:flex; flex-direction:column; gap:8px;}
+  .convRow{
+    background:var(--panel2); border:1px solid var(--border); border-radius:12px;
+    padding:10px 14px; display:flex; justify-content:space-between; align-items:center;
+  }
+  .convRow .cr-label{font-size:11.5px; color:var(--muted);}
+  .convRow .cr-val{font-size:18px; font-weight:700; color:var(--conv-color, var(--accent));}
+  #convOverlay{
+    position:fixed; inset:0; z-index:199; background:rgba(0,0,0,.4);
+    display:none; backdrop-filter:blur(2px);
+  }
+  #convOverlay.show{display:block;}
+
+  ::-webkit-scrollbar{width:5px;}
+  ::-webkit-scrollbar-thumb{background:var(--border); border-radius:3px;}
+</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <h1><span class="ico">💱</span> $→₽ Scanner</h1>
+    <div id="rateBadge" onclick="refreshRate(true)">
+      <span class="dot"></span>
+      <span id="rateText">курс…</span>
+    </div>
+  </header>
+
+  <div id="modeTabs">
+    <button class="modeBtn active" data-mode="camera" onclick="switchMode('camera')">
+      <span class="ico">📷</span>Камера
+    </button>
+    <button class="modeBtn" data-mode="photo" onclick="switchMode('photo')">
+      <span class="ico">🖼️</span>Фото
+    </button>
+    <button class="modeBtn" data-mode="url" onclick="switchMode('url')">
+      <span class="ico">⌨️</span>Текст
+    </button>
+    <button class="modeBtn" data-mode="units" onclick="switchMode('units')">
+      <span class="ico">📐</span>Единицы
+    </button>
+  </div>
+
+  <div id="main">
+    <!-- CAMERA -->
+    <div id="cameraView" class="view active">
+      <div id="camWrap">
+        <video id="video" autoplay playsinline muted></video>
+        <canvas id="overlayCanvas"></canvas>
+        <div id="scanFrame"><div id="scanLine"></div></div>
+        <button id="liveToggle" onclick="toggleLive()"><span>⚡</span><span id="liveLabel">Авто: выкл</span></button>
+        <div id="zoomRow" style="display:none;">
+          <span style="font-size:11px;">🔍</span>
+          <input type="range" id="zoomSlider" min="1" max="5" step="0.1" value="1" oninput="setZoom(this.value)">
+        </div>
+        <div id="camControls">
+          <button class="roundBtn" id="torchBtn" onclick="toggleTorch()">🔦</button>
+          <button id="shutterBtn" onclick="captureFrame()"><div class="inner"></div></button>
+          <button class="roundBtn" onclick="switchCamera()">🔄</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- PHOTO -->
+    <div id="photoView" class="view">
+      <div class="dropZone" onclick="document.getElementById('fileInput').click()">
+        <span class="ico">📁</span>
+        Нажми, чтобы выбрать фото<br><span style="font-size:11px;">или сделать снимок</span>
+      </div>
+      <input type="file" id="fileInput" accept="image/*" capture="environment" style="display:none;" onchange="handleFileSelect(event)">
+      <div id="photoPreviewWrap"><img id="photoPreview"></div>
+      <button class="actionBtn" id="scanPhotoBtn" style="display:none;" onclick="scanPreviewImage()">🔍 Распознать</button>
+    </div>
+
+    <!-- TEXT -->
+    <div id="urlView" class="view">
+      <label>Вставь текст или ценник (например: "$12.99 / lb" или "5 gal" или "60 mph"):</label>
+      <textarea id="textInput" placeholder="$24.99&#10;2.5 lb chicken&#10;1 gallon milk&#10;65 mph"></textarea>
+      <button class="actionBtn" onclick="scanTextInput()">🔍 Конвертировать</button>
+    </div>
+    <!-- UNITS -->
+    <div id="unitsView" class="view"></div>
+  </div>
+
+  <div id="resultsPanel" class="empty">
+    <div id="resultsHeader">
+      <span id="resultsCount">РЕЗУЛЬТАТЫ</span>
+      <button id="clearResults" onclick="clearResults()">Очистить</button>
+    </div>
+    <div id="resultsList"></div>
+    <div id="rawTextToggle" style="display:none;" onclick="toggleRaw()">Показать распознанный текст ▾</div>
+    <div id="rawText"></div>
+  </div>
+</div>
+
+<div id="toast"></div>
+
+<!-- BOTTOM SHEET CONVERTER -->
+<div id="convOverlay" onclick="closeConvSheet()"></div>
+<div id="convSheet">
+  <div id="convSheetHandle"></div>
+  <div id="convSheetTitle"><span class="ico" id="csIco">📐</span><span id="csTitle">Конвертер</span></div>
+  <div id="convInputWrap">
+    <input id="convInput" type="number" inputmode="decimal" placeholder="0" oninput="calcConv()">
+    <span id="convInputUnit"></span>
+  </div>
+  <div id="convResults"></div>
+</div>
+
+<script>
+/* =========================================================
+   STATE
+========================================================= */
+let usdRate = null;       // RUB per 1 USD
+let rateTimestamp = null;
+let currentStream = null;
+let currentFacing = 'environment';
+let torchOn = false;
+let liveMode = false;
+let liveTimer = null;
+let processing = false;
+let track = null;
+let seenResults = new Set(); // dedupe by string
+
+const UNIT_PATTERNS_INFO = {
+  price: 'Цена',
+  weight: 'Вес',
+  length: 'Длина',
+  volume: 'Объём',
+  gas: 'АЗС'
+};
+
+/* =========================================================
+   EXCHANGE RATE
+========================================================= */
+async function refreshRate(manual){
+  const badge = document.getElementById('rateBadge');
+  const txt = document.getElementById('rateText');
+  if(manual){ txt.textContent = 'обновление…'; }
+  try{
+    // Primary: exchangerate-api (free, no key, frankfurter as backup)
+    let rate = null;
+    try{
+      const r = await fetch('https://api.exchangerate-api.com/v4/latest/USD');
+      const d = await r.json();
+      if(d && d.rates && d.rates.RUB) rate = d.rates.RUB;
+    }catch(e){}
+    if(!rate){
+      try{
+        const r2 = await fetch('https://open.er-api.com/v6/latest/USD');
+        const d2 = await r2.json();
+        if(d2 && d2.rates && d2.rates.RUB) rate = d2.rates.RUB;
+      }catch(e){}
+    }
+    if(rate){
+      usdRate = rate;
+      rateTimestamp = new Date();
+      badge.classList.add('live');
+      txt.textContent = `$1 = ${rate.toFixed(2)}₽`;
+      localStorage_safe_set('lastRate', JSON.stringify({rate, ts: Date.now()}));
+    } else {
+      throw new Error('no rate');
+    }
+  }catch(e){
+    badge.classList.remove('live');
+    const cached = localStorage_safe_get('lastRate');
+    if(cached){
+      try{
+        const obj = JSON.parse(cached);
+        usdRate = obj.rate;
+        txt.textContent = `$1≈${obj.rate.toFixed(2)}₽ (кэш)`;
+      }catch(_){ txt.textContent = 'нет сети'; }
+    } else {
+      txt.textContent = 'нет сети';
+    }
+    showToast('Не удалось получить курс — нужен интернет');
+  }
+}
+// Safe localStorage wrappers (artifacts disallow it, but standalone HTML file is fine; fallback to memory)
+let memStore = {};
+function localStorage_safe_set(k,v){ try{ localStorage.setItem(k,v); }catch(e){ memStore[k]=v; } }
+function localStorage_safe_get(k){ try{ return localStorage.getItem(k); }catch(e){ return memStore[k]; } }
+
+/* =========================================================
+   PARSING ENGINE
+========================================================= */
+
+// Helpers
+function kgDisp(kg){ return kg>=1 ? `${kg.toLocaleString('ru-RU',{maximumFractionDigits:3})} кг` : `${(kg*1000).toLocaleString('ru-RU',{maximumFractionDigits:1})} г`; }
+function mlDisp(ml){ return ml>=1000 ? `${(ml/1000).toLocaleString('ru-RU',{maximumFractionDigits:3})} л` : `${ml.toLocaleString('ru-RU',{maximumFractionDigits:1})} мл`; }
+function mDisp(m){ return m>=1000 ? `${(m/1000).toLocaleString('ru-RU',{maximumFractionDigits:3})} км` : m>=1 ? `${m.toLocaleString('ru-RU',{maximumFractionDigits:3})} м` : `${(m*100).toLocaleString('ru-RU',{maximumFractionDigits:2})} см`; }
+
+function makeMatch(type, tag, matchStr, orig, display){
+  return { type, tag, original:orig, match:matchStr.trim(), display };
+}
+
+// Парфюмерный контекст: oz на флаконах = fl oz (жидкие унции)
+const PERFUME_KW = /\b(parfum|perfume|toilette|cologne|k.ln|edp|edt|edc|eau\s+de|fragrance|spray|vaporisateur|atomiseur|scent)\b/i;
+const GLASS_KW   = /\b(glass|jar|bottle|флакон|стекл)\b/i;
+
+// Разбивка суммы в центах на монеты США
+function coinsInfo(totalCents){
+  if(totalCents <= 0 || totalCents > 99999) return '';
+  // только центовая часть (дробная часть доллара)
+  const cents = totalCents % 100;
+  if(cents === 0) return '';
+  const parts = [];
+  let rem = cents;
+  for(const [val, sing, plur] of [[25,'quarter','quarters'],[10,'dime','dimes'],[5,'nickel','nickels'],[1,'penny','pennies']]){
+    if(rem >= val){
+      const n = Math.floor(rem/val);
+      parts.push(`${n} ${n===1 ? sing : plur}`);
+      rem %= val;
+    }
+  }
+  return parts.length ? '🪙 ' + parts.join(' + ') : '';
+}
+
+function parseText(text){
+  const results = [];
+  const clean = text.replace(/\u00A0/g,' ');
+  let m;
+
+  // Флаконный/парфюмерный контекст — oz трактуем как объём (fl oz), а не вес
+  const isFluidCtx = PERFUME_KW.test(clean) || GLASS_KW.test(clean);
+
+  // ── ЦЕНА ─────────────────────────────────────────────────
+  // $12.99  /  USD 20  /  12.99$  /  99¢  /  99 cents
+  const priceRegex = /(?:\$|USD)\s?(\d{1,6}(?:[.,]\d{1,2})?)|(\d{1,6}(?:[.,]\d{1,2})?)\s?\$/gi;
+  while((m = priceRegex.exec(clean)) !== null){
+    const raw = (m[1]||m[2]).replace(',','.');
+    const val = parseFloat(raw);
+    if(isNaN(val)||val<=0||val>999999) continue;
+    const rub = usdRate ? `${(val*usdRate).toLocaleString('ru-RU',{maximumFractionDigits:2})} ₽` : 'нет курса';
+    const coins = coinsInfo(Math.round(val*100));
+    results.push(makeMatch('price','Цена',m[0],`$${val}`, rub + (coins ? ' · ' + coins : '')));
+  }
+  // отдельно центы: 99¢ / 99 cents / 99 cent
+  const centRegex = /(\d{1,5}(?:[.,]\d{1,2})?)\s?(?:¢|cents?)\b/gi;
+  while((m = centRegex.exec(clean)) !== null){
+    const val = parseFloat(m[1].replace(',','.'));
+    if(isNaN(val)||val<=0||val>9999) continue;
+    const usd = val/100;
+    const rub = usdRate ? `${(usd*usdRate).toLocaleString('ru-RU',{maximumFractionDigits:2})} ₽` : 'нет курса';
+    const coins = coinsInfo(Math.round(val));
+    results.push(makeMatch('price','Центы',m[0],`${val}¢`, `$${usd.toFixed(2)} · ${rub}` + (coins ? ' · ' + coins : '')));
+  }
+
+  // ── ВЕС ──────────────────────────────────────────────────
+  const weightRules = [
+    // regex,  коэффициент→кг,  метка orig
+    [/(\d+(?:[.,]\d+)?)\s?(short\s?tons?|US\s?tons?|tn)\b/gi,       907.185,   'short ton'],
+    [/(\d+(?:[.,]\d+)?)\s?(long\s?tons?|imperial\s?tons?)\b/gi,     1016.047,  'long ton'],
+    [/(\d+(?:[.,]\d+)?)\s?(tons?|t)\b(?!\s?[bp])/gi,                 907.185,  'ton'],   // US тонна по умолчанию
+    [/(\d+(?:[.,]\d+)?)\s?(hundredweight|cwt)\b/gi,                   45.3592,  'cwt'],
+    [/(\d+(?:[.,]\d+)?)\s?(stone|st)\b/gi,                            6.35029,  'stone'],
+    [/(\d+(?:[.,]\d+)?)\s?(lbs?|pounds?|фунт(?:а|ов)?)\b/gi,         0.453592, 'lb'],
+    [/(\d+(?:[.,]\d+)?)\s?(oz|ounces?)\b(?!\s?t)/gi,                  0.028349, 'oz'],    // oz (не troy)
+    [/(\d+(?:[.,]\d+)?)\s?(troy\s?oz|ozt)\b/gi,                       0.031103, 'troy oz'],
+    [/(\d+(?:[.,]\d+)?)\s?(dr|drams?)\b/gi,                           0.001772, 'dr'],
+    [/(\d+(?:[.,]\d+)?)\s?(gr|grains?)\b/gi,                          0.0000648,'grain'],
+    [/(\d+(?:[.,]\d+)?)\s?(slug)\b/gi,                                14.5939,  'slug'],
+  ];
+  for(const [rx, coef, lbl] of weightRules){
+    while((m = rx.exec(clean)) !== null){
+      const val = parseFloat(m[1].replace(',','.'));
+      if(isNaN(val)||val<=0) continue;
+      // В парфюмерном/флаконном контексте oz — жидкий (fl oz), пропускаем здесь
+      if(isFluidCtx && lbl==='oz') continue;
+      const kg = val * coef;
+      results.push(makeMatch('weight','Вес',m[0],`${val} ${lbl}`, kgDisp(kg)));
+    }
+  }
+
+  // ── ПАРФЮМ / ФЛАКОНЫ — oz как объём ──────────────────────
+  // На флаконах eau de parfum, toilette, cologne, стеклянной таре
+  // oz без "fl" всё равно означает жидкие унции (29.57 мл)
+  if(isFluidCtx){
+    const PERFUME_TYPES = [
+      [/eau\s+de\s+parfum|edp\b|\bparfum\b/i,   '💜 Eau de Parfum'],
+      [/eau\s+de\s+toilette|edt\b|\btoilette\b/i,'💙 Eau de Toilette'],
+      [/eau\s+de\s+cologne|edc\b|\bcologne\b|\bköln\b|\bkoln\b/i,'💛 Одеколон'],
+      [/eau\s+de\s+parfum|parfum|toilette|cologne|edt|edp|edc|fragrance|spray|bottle|jar|флакон/i,'🧴 Флакон'],
+    ];
+    let perfumeLabel = '🧴 Флакон';
+    for(const [rx, lbl] of PERFUME_TYPES){
+      if(rx.test(clean)){ perfumeLabel = lbl; break; }
+    }
+    const flOzRx = /(\d+(?:[.,]\d+)?)\s?(?:fl\.?\s?)?(?:oz|OZ|Oz)\.?\b(?!\s?t)/g;
+    while((m = flOzRx.exec(clean)) !== null){
+      const val = parseFloat(m[1].replace(',','.'));
+      if(isNaN(val)||val<=0||val>64) continue; // >64 oz флакон нереален
+      const ml = val * 29.5735;
+      results.push(makeMatch('volume', perfumeLabel, m[0], `${val} oz`, mlDisp(ml)));
+    }
+  }
+
+  // ── ДЛИНА ────────────────────────────────────────────────
+  const lengthRules = [
+    // regex,  коэффициент→м,  метка orig
+    [/(\d+(?:[.,]\d+)?)\s?(nautical\s?miles?|nmi|NM)\b/gi,           1852,       'nmi'],
+    [/(\d+(?:[.,]\d+)?)\s?(leagues?)\b/gi,                            4828.03,    'league'],
+    [/(\d+(?:[.,]\d+)?)\s?(furlongs?|fur)\b/gi,                       201.168,    'furlong'],
+    [/(\d+(?:[.,]\d+)?)\s?(chains?|ch)\b/gi,                          20.1168,    'chain'],
+    [/(\d+(?:[.,]\d+)?)\s?(rods?|rd|perch(?:es)?)\b/gi,               5.0292,    'rod'],
+    [/(\d+(?:[.,]\d+)?)\s?(fathoms?|ftm)\b/gi,                        1.8288,    'fathom'],
+    [/(\d+(?:[.,]\d+)?)\s?(mph|mi\/h|miles?\s?per\s?hour)\b/gi,       null,      'mph'],  // скорость — отдельно
+    [/(\d+(?:[.,]\d+)?)\s?(mi|miles?)\b(?!\s?\/)/gi,                  1609.344,  'mi'],
+    [/(\d+(?:[.,]\d+)?)\s?(yd|yards?)\b/gi,                           0.9144,    'yd'],
+    [/(\d+(?:[.,]\d+)?)\s?(ft|feet|foot|(?<!\d)')\b/gi,               0.3048,    'ft'],
+    [/(\d+(?:[.,]\d+)?)\s?(in|inch(?:es)?|(?<!\d)")\b/gi,             0.0254,    'in'],
+    [/(\d+(?:[.,]\d+)?)\s?(thou|mil)\b/gi,                            0.0000254, 'thou'],
+    // метрические (для полноты — на ценниках встречаются)
+    [/(\d+(?:[.,]\d+)?)\s?km\b/gi,                                    1000,       'km'],
+    [/(\d+(?:[.,]\d+)?)\s?cm\b/gi,                                    0.01,       'cm'],
+    [/(\d+(?:[.,]\d+)?)\s?mm\b/gi,                                    0.001,      'mm'],
+  ];
+  for(const [rx, coef, lbl] of lengthRules){
+    while((m = rx.exec(clean)) !== null){
+      const val = parseFloat(m[1].replace(',','.'));
+      if(isNaN(val)||val<=0) continue;
+      if(lbl==='mph'){
+        // скорость
+        const kmh = val * 1.60934;
+        results.push(makeMatch('gas','Скорость',m[0],`${val} mph`,
+          `${kmh.toLocaleString('ru-RU',{maximumFractionDigits:1})} км/ч`));
+      } else if(['km','cm','mm'].includes(lbl)){
+        // метрика → показываем как есть (в соседнюю единицу)
+        const mVal = val * coef;
+        results.push(makeMatch('length','Длина',m[0],`${val} ${lbl}`, mDisp(mVal)));
+      } else {
+        const mVal = val * coef;
+        results.push(makeMatch('length','Длина',m[0],`${val} ${lbl}`, mDisp(mVal)));
+      }
+    }
+  }
+
+  // ── ОБЪЁМ ────────────────────────────────────────────────
+  const volumeRules = [
+    // regex,  коэффициент→мл,  метка orig,  тег карточки
+    [/(\d+(?:[.,]\d+)?)\s?(bbl|barrels?)\b/gi,                158987,    'bbl',       'Объём (нефть)'],
+    [/(\d+(?:[.,]\d+)?)\s?(beer\s?barrels?)\b/gi,              117347,   'beer bbl',  'Объём (пиво)'],
+    [/(\d+(?:[.,]\d+)?)\s?(bu|bushels?)\b/gi,                  35239.1,  'bu',        'Объём (сыпучие)'],
+    [/(\d+(?:[.,]\d+)?)\s?(pk|pecks?)\b/gi,                    8809.77,  'peck',      'Объём (сыпучие)'],
+    [/(\d+(?:[.,]\d+)?)\s?(gal|gallons?)\b/gi,                 3785.41,  'gal',       'АЗС (объём)'],
+    [/(\d+(?:[.,]\d+)?)\s?(qt|quarts?)\b/gi,                   946.353,  'qt',        'Объём'],
+    [/(\d+(?:[.,]\d+)?)\s?(pt|pints?)\b/gi,                    473.176,  'pt',        'Объём'],
+    [/(\d+(?:[.,]\d+)?)\s?(cups?)\b/gi,                        236.588,  'cup',       'Объём'],
+    [/(\d+(?:[.,]\d+)?)\s?(gi|gills?)\b/gi,                    118.294,  'gill',      'Объём'],
+    [/(\d+(?:[.,]\d+)?)\s?(fl\.?\s?oz|fluid\s?ounces?)\b/gi,   29.5735, 'fl oz',     'Объём'],
+    [/(\d+(?:[.,]\d+)?)\s?(tbsp|tablespoons?)\b/gi,             14.7868, 'tbsp',      'Объём'],
+    [/(\d+(?:[.,]\d+)?)\s?(tsp|teaspoons?)\b/gi,                4.92892, 'tsp',       'Объём'],
+    [/(\d+(?:[.,]\d+)?)\s?(fl\.?\s?dr|fluid\s?drams?)\b/gi,    3.69669, 'fl dr',     'Объём'],
+    [/(\d+(?:[.,]\d+)?)\s?(min|minims?)\b/gi,                   0.061612,'minim',     'Объём'],
+    // кубические дюймы/футы/ярды
+    [/(\d+(?:[.,]\d+)?)\s?cu\.?\s?in\b/gi,                     16.3871,  'cu in',     'Объём'],
+    [/(\d+(?:[.,]\d+)?)\s?cu\.?\s?ft\b/gi,                     28316.8,  'cu ft',     'Объём'],
+    [/(\d+(?:[.,]\d+)?)\s?cu\.?\s?yd\b/gi,                     764555,   'cu yd',     'Объём'],
+    [/(\d+(?:[.,]\d+)?)\s?cu\.?\s?mi\b/gi,                  4.168e12,   'cu mi',     'Объём'],
+    // метрические для полноты
+    [/(\d+(?:[.,]\d+)?)\s?ml\b/gi,                              1,        'ml',        'Объём'],
+    [/(\d+(?:[.,]\d+)?)\s?cl\b/gi,                              10,       'cl',        'Объём'],
+    [/(\d+(?:[.,]\d+)?)\s?dl\b/gi,                              100,      'dl',        'Объём'],
+    [/(\d+(?:[.,]\d+)?)\s?[lL]\b(?!b)/gi,                      1000,     'l',         'Объём'],
+  ];
+  for(const [rx, coef, lbl, vtag] of volumeRules){
+    while((m = rx.exec(clean)) !== null){
+      const val = parseFloat(m[1].replace(',','.'));
+      if(isNaN(val)||val<=0) continue;
+      const ml = val * coef;
+      const isGas = vtag.includes('АЗС');
+      results.push(makeMatch(isGas ? 'gas' : 'volume', vtag, m[0], `${val} ${lbl}`, mlDisp(ml)));
+    }
+  }
+
+  return results;
+}
+
+/* =========================================================
+   UI: RESULTS
+========================================================= */
+function addResults(results, rawText){
+  const list = document.getElementById('resultsList');
+  const panel = document.getElementById('resultsPanel');
+  const count = document.getElementById('resultsCount');
+  let added = 0;
+  results.forEach(r=>{
+    const key = r.type+'|'+r.match;
+    if(seenResults.has(key)) return;
+    seenResults.add(key);
+    added++;
+    const card = document.createElement('div');
+    card.className = `resultCard ${r.type}`;
+    card.innerHTML = `
+      <div class="left">
+        <div class="orig">Найдено: <b>${escapeHtml(r.match)}</b></div>
+        <div class="conv">${r.display}</div>
+      </div>
+      <div class="tag">${r.tag}</div>
+    `;
+    list.prepend(card);
+  });
+  if(results.length){
+    panel.classList.remove('empty');
+    count.textContent = `РЕЗУЛЬТАТЫ (${seenResults.size})`;
+  } else if(seenResults.size === 0){
+    showEmptyState();
+  }
+  if(rawText){
+    document.getElementById('rawText').textContent = rawText;
+    document.getElementById('rawTextToggle').style.display = 'block';
+  }
+  if(added === 0 && results.length === 0){
+    showToast('Ничего не найдено. Попробуй навести точнее на текст.');
+  }
+}
+function showEmptyState(){
+  const list = document.getElementById('resultsList');
+  if(seenResults.size===0){
+    list.innerHTML = `<div id="emptyState">Здесь появятся найденные цены и величины</div>`;
+  }
+}
+function clearResults(){
+  seenResults.clear();
+  document.getElementById('resultsList').innerHTML = '';
+  document.getElementById('resultsPanel').classList.add('empty');
+  document.getElementById('rawText').textContent='';
+  document.getElementById('rawTextToggle').style.display='none';
+  document.getElementById('rawText').style.display='none';
+}
+function toggleRaw(){
+  const el = document.getElementById('rawText');
+  const btn = document.getElementById('rawTextToggle');
+  const showing = el.style.display === 'block';
+  el.style.display = showing ? 'none' : 'block';
+  btn.textContent = showing ? 'Показать распознанный текст ▾' : 'Скрыть распознанный текст ▴';
+}
+function escapeHtml(s){
+  return s.replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+}
+function showToast(msg){
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  clearTimeout(showToast._tm);
+  showToast._tm = setTimeout(()=>t.classList.remove('show'), 2200);
+}
+
+/* =========================================================
+   MODE SWITCHING
+========================================================= */
+function switchMode(mode){
+  document.querySelectorAll('.modeBtn').forEach(b=>b.classList.toggle('active', b.dataset.mode===mode));
+  document.querySelectorAll('.view').forEach(v=>v.classList.remove('active'));
+  if(mode==='camera'){
+    document.getElementById('cameraView').classList.add('active');
+    startCamera();
+  } else if(mode==='units'){
+    stopCamera();
+    document.getElementById('unitsView').classList.add('active');
+  } else {
+    stopCamera();
+    document.getElementById(mode+'View').classList.add('active');
+  }
+}
+
+/* =========================================================
+   CAMERA
+========================================================= */
+async function startCamera(){
+  if(currentStream) return;
+  try{
+    const constraints = {
+      video:{
+        facingMode: currentFacing,
+        width:{ideal:1920}, height:{ideal:1080}
+      },
+      audio:false
+    };
+    const stream = await navigator.mediaDevices.getUserMedia(constraints);
+    currentStream = stream;
+    const video = document.getElementById('video');
+    video.srcObject = stream;
+    track = stream.getVideoTracks()[0];
+    const caps = track.getCapabilities ? track.getCapabilities() : {};
+    if(caps.zoom){
+      document.getElementById('zoomRow').style.display='flex';
+      const zs = document.getElementById('zoomSlider');
+      zs.min = caps.zoom.min; zs.max = caps.zoom.max; zs.step = caps.zoom.step || 0.1;
+      zs.value = caps.zoom.min;
+    } else {
+      document.getElementById('zoomRow').style.display='none';
+    }
+    document.getElementById('torchBtn').style.display = caps.torch ? 'flex' : 'none';
+    // tap to focus
+    document.getElementById('camWrap').onclick = handleTapFocus;
+  }catch(e){
+    showToast('Нет доступа к камере: '+e.message);
+  }
+}
+function stopCamera(){
+  if(currentStream){
+    currentStream.getTracks().forEach(t=>t.stop());
+    currentStream = null;
+    track = null;
+  }
+  stopLiveLoop();
+}
+async function switchCamera(){
+  currentFacing = currentFacing==='environment' ? 'user' : 'environment';
+  stopCamera();
+  await startCamera();
+}
+async function toggleTorch(){
+  if(!track) return;
+  try{
+    torchOn = !torchOn;
+    await track.applyConstraints({advanced:[{torch:torchOn}]});
+    document.getElementById('torchBtn').classList.toggle('on', torchOn);
+  }catch(e){ showToast('Фонарик недоступен'); }
+}
+async function setZoom(val){
+  if(!track) return;
+  try{ await track.applyConstraints({advanced:[{zoom:parseFloat(val)}]}); }catch(e){}
+}
+async function handleTapFocus(e){
+  if(!track || !track.getCapabilities) return;
+  const caps = track.getCapabilities();
+  if(!caps.focusMode || !caps.focusMode.includes('manual')) return;
+  try{
+    await track.applyConstraints({advanced:[{focusMode:'manual', pointsOfInterest:[{x:0.5,y:0.5}]}]});
+  }catch(err){}
+}
+
+/* =========================================================
+   LIVE MODE
+========================================================= */
+function toggleLive(){
+  liveMode = !liveMode;
+  const btn = document.getElementById('liveToggle');
+  const lbl = document.getElementById('liveLabel');
+  btn.classList.toggle('on', liveMode);
+  lbl.textContent = liveMode ? 'Авто: вкл' : 'Авто: выкл';
+  if(liveMode){ startLiveLoop(); } else { stopLiveLoop(); }
+}
+function startLiveLoop(){
+  stopLiveLoop();
+  liveTimer = setInterval(()=>{ if(!processing) captureFrame(true); }, 3500);
+}
+function stopLiveLoop(){
+  if(liveTimer){ clearInterval(liveTimer); liveTimer=null; }
+}
+
+/* =========================================================
+   OCR PIPELINE
+========================================================= */
+let ocrWorker = null;
+async function getWorker(){
+  if(ocrWorker) return ocrWorker;
+  ocrWorker = await Tesseract.createWorker('eng');
+  return ocrWorker;
+}
+
+async function captureFrame(silent){
+  if(processing) return;
+  const video = document.getElementById('video');
+  if(!video.videoWidth) { if(!silent) showToast('Камера ещё не готова'); return; }
+  processing = true;
+  const shutter = document.getElementById('shutterBtn');
+  shutter.classList.add('busy');
+  try{
+    // crop to scan frame area
+    const frame = document.getElementById('scanFrame');
+    const wrapRect = document.getElementById('camWrap').getBoundingClientRect();
+    const frameRect = frame.getBoundingClientRect();
+    const scaleX = video.videoWidth / wrapRect.width;
+    const scaleY = video.videoHeight / wrapRect.height;
+    const sx = (frameRect.left - wrapRect.left) * scaleX;
+    const sy = (frameRect.top - wrapRect.top) * scaleY;
+    const sw = frameRect.width * scaleX;
+    const sh = frameRect.height * scaleY;
+
+    const canvas = document.createElement('canvas');
+    canvas.width = sw; canvas.height = sh;
+    const ctx = canvas.getContext('2d');
+    ctx.drawImage(video, sx, sy, sw, sh, 0, 0, sw, sh);
+
+    const worker = await getWorker();
+    const { data: { text } } = await worker.recognize(canvas);
+    const results = parseText(text);
+    addResults(results, text.trim());
+    if(results.length && !silent) showToast(`Найдено: ${results.length}`);
+  }catch(e){
+    if(!silent) showToast('Ошибка распознавания: '+e.message);
+  }finally{
+    processing = false;
+    shutter.classList.remove('busy');
+  }
+}
+
+/* PHOTO MODE */
+let selectedImageDataUrl = null;
+function handleFileSelect(e){
+  const file = e.target.files[0];
+  if(!file) return;
+  const reader = new FileReader();
+  reader.onload = ev=>{
+    selectedImageDataUrl = ev.target.result;
+    document.getElementById('photoPreview').src = selectedImageDataUrl;
+    document.getElementById('photoPreviewWrap').style.display='block';
+    document.getElementById('scanPhotoBtn').style.display='block';
+  };
+  reader.readAsDataURL(file);
+}
+async function scanPreviewImage(){
+  if(!selectedImageDataUrl) return;
+  const btn = document.getElementById('scanPhotoBtn');
+  btn.disabled = true; btn.textContent = '⏳ Распознаю…';
+  try{
+    const worker = await getWorker();
+    const { data: { text } } = await worker.recognize(selectedImageDataUrl);
+    const results = parseText(text);
+    addResults(results, text.trim());
+    showToast(results.length ? `Найдено: ${results.length}` : 'Ничего не найдено');
+  }catch(e){
+    showToast('Ошибка: '+e.message);
+  }finally{
+    btn.disabled = false; btn.textContent = '🔍 Распознать';
+  }
+}
+
+/* TEXT MODE */
+function scanTextInput(){
+  const text = document.getElementById('textInput').value;
+  if(!text.trim()){ showToast('Введи текст'); return; }
+  const results = parseText(text);
+  addResults(results, null);
+  showToast(results.length ? `Найдено: ${results.length}` : 'Ничего не найдено');
+}
+
+/* =========================================================
+   UNITS VIEW — карточки с единицами измерения
+========================================================= */
+const UNIT_CATS = [
+  {
+    id:'price', label:'💵 Цена и монеты', cls:'cat-price',
+    units:[
+      { ico:'💵', sym:'$',    name:'Доллар',      from:'USD', tos:[{label:'Рубли ₽', fn:v=>usdRate?v*usdRate:null, unit:'₽', color:'#d4af37'}] },
+      { ico:'🪙', sym:'¢',    name:'Цент',        from:'¢',   tos:[{label:'Рубли ₽', fn:v=>usdRate?v/100*usdRate:null, unit:'₽', color:'#d4af37'},{label:'Доллары', fn:v=>v/100, unit:'$', color:'#86efac'}] },
+      { ico:'🪙', sym:'25¢',  name:'Quarter',     from:'quarter', tos:[{label:'Центы', fn:v=>v*25, unit:'¢', color:'#d4af37'},{label:'Рубли ₽', fn:v=>usdRate?v*0.25*usdRate:null, unit:'₽', color:'#fbbf24'}] },
+      { ico:'🪙', sym:'10¢',  name:'Dime',        from:'dime',    tos:[{label:'Центы', fn:v=>v*10, unit:'¢', color:'#d4af37'},{label:'Рубли ₽', fn:v=>usdRate?v*0.10*usdRate:null, unit:'₽', color:'#fbbf24'}] },
+      { ico:'🪙', sym:'5¢',   name:'Nickel',      from:'nickel',  tos:[{label:'Центы', fn:v=>v*5,  unit:'¢', color:'#d4af37'},{label:'Рубли ₽', fn:v=>usdRate?v*0.05*usdRate:null, unit:'₽', color:'#fbbf24'}] },
+      { ico:'🪙', sym:'1¢',   name:'Penny',       from:'penny',   tos:[{label:'Центы', fn:v=>v*1,  unit:'¢', color:'#d4af37'},{label:'Рубли ₽', fn:v=>usdRate?v*0.01*usdRate:null, unit:'₽', color:'#fbbf24'}] },
+    ]
+  },
+  {
+    id:'weight', label:'⚖️ Вес', cls:'cat-weight',
+    units:[
+      { ico:'⚖️', sym:'lb',       name:'Фунт',         from:'lb',       tos:[{label:'кг', fn:v=>v*0.453592, unit:'кг', color:'#22c55e'},{label:'г', fn:v=>v*453.592, unit:'г', color:'#86efac'}] },
+      { ico:'⚖️', sym:'oz',       name:'Унция',         from:'oz',       tos:[{label:'г', fn:v=>v*28.3495, unit:'г', color:'#22c55e'},{label:'кг', fn:v=>v*0.0283495, unit:'кг', color:'#86efac'}] },
+      { ico:'⚖️', sym:'st',       name:'Stone',         from:'stone',    tos:[{label:'кг', fn:v=>v*6.35029, unit:'кг', color:'#22c55e'}] },
+      { ico:'⚖️', sym:'cwt',      name:'Хандредвейт',  from:'cwt',      tos:[{label:'кг', fn:v=>v*45.3592, unit:'кг', color:'#22c55e'}] },
+      { ico:'⚖️', sym:'ton',      name:'Тонна (US)',    from:'short ton',tos:[{label:'кг', fn:v=>v*907.185, unit:'кг', color:'#22c55e'},{label:'т', fn:v=>v*0.907185, unit:'т', color:'#86efac'}] },
+      { ico:'⚖️', sym:'troy oz',  name:'Тройская унц.', from:'troy oz', tos:[{label:'г', fn:v=>v*31.1035, unit:'г', color:'#22c55e'}] },
+      { ico:'⚖️', sym:'grain',    name:'Гран',          from:'grain',    tos:[{label:'мг', fn:v=>v*64.7989, unit:'мг', color:'#22c55e'}] },
+      { ico:'⚖️', sym:'dr',       name:'Драм',          from:'dr',       tos:[{label:'г', fn:v=>v*1.77185, unit:'г', color:'#22c55e'}] },
+      { ico:'⚖️', sym:'slug',     name:'Слаг',          from:'slug',     tos:[{label:'кг', fn:v=>v*14.5939, unit:'кг', color:'#22c55e'}] },
+    ]
+  },
+  {
+    id:'length', label:'📏 Длина', cls:'cat-length',
+    units:[
+      { ico:'📏', sym:'in',    name:'Дюйм',         from:'in',      tos:[{label:'мм', fn:v=>v*25.4, unit:'мм', color:'#3b82f6'},{label:'см', fn:v=>v*2.54, unit:'см', color:'#93c5fd'}] },
+      { ico:'📏', sym:'ft',    name:'Фут',           from:'ft',      tos:[{label:'м',  fn:v=>v*0.3048, unit:'м', color:'#3b82f6'},{label:'см', fn:v=>v*30.48, unit:'см', color:'#93c5fd'}] },
+      { ico:'📏', sym:'yd',    name:'Ярд',           from:'yd',      tos:[{label:'м',  fn:v=>v*0.9144, unit:'м', color:'#3b82f6'}] },
+      { ico:'📏', sym:'mi',    name:'Миля',          from:'mi',      tos:[{label:'км', fn:v=>v*1.60934, unit:'км', color:'#3b82f6'},{label:'м', fn:v=>v*1609.34, unit:'м', color:'#93c5fd'}] },
+      { ico:'🧭', sym:'nmi',   name:'Морская миля',  from:'nmi',     tos:[{label:'км', fn:v=>v*1.852, unit:'км', color:'#3b82f6'},{label:'м', fn:v=>v*1852, unit:'м', color:'#93c5fd'}] },
+      { ico:'📏', sym:'ftm',   name:'Морская сажень',from:'fathom',  tos:[{label:'м',  fn:v=>v*1.8288, unit:'м', color:'#3b82f6'}] },
+      { ico:'📏', sym:'fur',   name:'Фарлонг',       from:'furlong', tos:[{label:'м',  fn:v=>v*201.168, unit:'м', color:'#3b82f6'}] },
+      { ico:'📏', sym:'chain', name:'Чейн',          from:'chain',   tos:[{label:'м',  fn:v=>v*20.1168, unit:'м', color:'#3b82f6'}] },
+      { ico:'📏', sym:'rod',   name:'Род',           from:'rod',     tos:[{label:'м',  fn:v=>v*5.0292, unit:'м', color:'#3b82f6'}] },
+      { ico:'📏', sym:'thou',  name:'Тысячная дюйма',from:'thou',    tos:[{label:'мм', fn:v=>v*0.0254, unit:'мм', color:'#3b82f6'}] },
+    ]
+  },
+  {
+    id:'volume', label:'🧪 Объём', cls:'cat-volume',
+    units:[
+      { ico:'⛽', sym:'gal',   name:'Галлон',        from:'gal',    tos:[{label:'л',  fn:v=>v*3.78541, unit:'л', color:'#a78bfa'},{label:'мл', fn:v=>v*3785.41, unit:'мл', color:'#c4b5fd'}] },
+      { ico:'🥛', sym:'qt',    name:'Кварта',         from:'qt',     tos:[{label:'л',  fn:v=>v*0.946353, unit:'л', color:'#a78bfa'},{label:'мл', fn:v=>v*946.353, unit:'мл', color:'#c4b5fd'}] },
+      { ico:'🥛', sym:'pt',    name:'Пинта',          from:'pt',     tos:[{label:'мл', fn:v=>v*473.176, unit:'мл', color:'#a78bfa'},{label:'л', fn:v=>v*0.473176, unit:'л', color:'#c4b5fd'}] },
+      { ico:'☕', sym:'cup',   name:'Чашка',          from:'cup',    tos:[{label:'мл', fn:v=>v*236.588, unit:'мл', color:'#a78bfa'}] },
+      { ico:'🥄', sym:'fl oz', name:'Жидк. унция',   from:'fl oz',  tos:[{label:'мл', fn:v=>v*29.5735, unit:'мл', color:'#a78bfa'}] },
+      { ico:'🥄', sym:'tbsp',  name:'Стол. ложка',   from:'tbsp',   tos:[{label:'мл', fn:v=>v*14.7868, unit:'мл', color:'#a78bfa'}] },
+      { ico:'🥄', sym:'tsp',   name:'Чайн. ложка',   from:'tsp',    tos:[{label:'мл', fn:v=>v*4.92892, unit:'мл', color:'#a78bfa'}] },
+      { ico:'🛢️', sym:'bbl',   name:'Баррель',        from:'bbl',    tos:[{label:'л',  fn:v=>v*158.987, unit:'л', color:'#a78bfa'}] },
+      { ico:'🌾', sym:'bu',    name:'Бушель',         from:'bu',     tos:[{label:'л',  fn:v=>v*35.2391, unit:'л', color:'#a78bfa'}] },
+      { ico:'📦', sym:'cu ft', name:'Куб. фут',       from:'cu ft',  tos:[{label:'л',  fn:v=>v*28.3168, unit:'л', color:'#a78bfa'},{label:'м³', fn:v=>v*0.0283168, unit:'м³', color:'#c4b5fd'}] },
+      { ico:'📦', sym:'cu in', name:'Куб. дюйм',      from:'cu in',  tos:[{label:'мл', fn:v=>v*16.3871, unit:'мл', color:'#a78bfa'}] },
+      { ico:'🥃', sym:'gill',  name:'Гилл',           from:'gill',   tos:[{label:'мл', fn:v=>v*118.294, unit:'мл', color:'#a78bfa'}] },
+    ]
+  },
+  {
+    id:'speed', label:'🚗 Скорость и расстояние', cls:'cat-speed',
+    units:[
+      { ico:'🚗', sym:'mph',  name:'Миль/час',      from:'mph', tos:[{label:'км/ч', fn:v=>v*1.60934, unit:'км/ч', color:'#f97316'}] },
+      { ico:'⛽', sym:'mpg',  name:'Миль/галлон',   from:'mpg', tos:[{label:'л/100км', fn:v=>v>0?235.214/v:0, unit:'л/100км', color:'#f97316'}] },
+      { ico:'🌡️', sym:'°F',  name:'Фаренгейт',     from:'°F',  tos:[{label:'°C', fn:v=>(v-32)*5/9, unit:'°C', color:'#f97316'}] },
+    ]
+  }
+];
+
+// Рендерим units view
+function renderUnitsView(){
+  const view = document.getElementById('unitsView');
+  view.innerHTML = UNIT_CATS.map(cat=>`
+    <div class="catSection ${cat.cls}">
+      <div class="catTitle">${cat.label}</div>
+      <div class="unitsGrid">
+        ${cat.units.map((u,i)=>`
+          <div class="unitCard" onclick="openConvSheet('${cat.id}',${i})" style="--uc:${cat.cls==='cat-price'?'#d4af37':cat.cls==='cat-weight'?'#22c55e':cat.cls==='cat-length'?'#3b82f6':cat.cls==='cat-volume'?'#a78bfa':'#f97316'}">
+            <div class="uc-ico">${u.ico}</div>
+            <div class="uc-sym">${u.sym}</div>
+            <div class="uc-name">${u.name}</div>
+            <div class="uc-arrow">→ <b>${u.tos[0].unit}</b></div>
+          </div>
+        `).join('')}
+      </div>
+    </div>
+  `).join('');
+}
+
+// Bottom sheet
+let activeUnit = null;
+function openConvSheet(catId, unitIdx){
+  const cat = UNIT_CATS.find(c=>c.id===catId);
+  const u = cat.units[unitIdx];
+  activeUnit = u;
+  document.getElementById('csIco').textContent = u.ico;
+  document.getElementById('csTitle').textContent = `${u.name} (${u.sym})`;
+  document.getElementById('convInputUnit').textContent = u.from;
+  document.getElementById('convInput').value = '';
+  document.getElementById('convResults').innerHTML = u.tos.map(t=>`
+    <div class="convRow" style="--conv-color:${t.color}">
+      <span class="cr-label">${t.label}</span>
+      <span class="cr-val" id="cr-${t.label.replace(/[^a-zA-Zа-яА-Я0-9]/g,'_')}">—</span>
+    </div>
+  `).join('');
+  document.getElementById('convSheet').classList.add('open');
+  document.getElementById('convOverlay').classList.add('show');
+  setTimeout(()=>document.getElementById('convInput').focus(), 320);
+}
+
+function closeConvSheet(){
+  document.getElementById('convSheet').classList.remove('open');
+  document.getElementById('convOverlay').classList.remove('show');
+  activeUnit = null;
+}
+
+function calcConv(){
+  if(!activeUnit) return;
+  const raw = parseFloat(document.getElementById('convInput').value);
+  activeUnit.tos.forEach(t=>{
+    const id = 'cr-'+t.label.replace(/[^a-zA-Zа-яА-Я0-9]/g,'_');
+    const el = document.getElementById(id);
+    if(!el) return;
+    if(isNaN(raw)){ el.textContent = '—'; return; }
+    const res = t.fn(raw);
+    if(res === null){ el.textContent = 'нет курса'; return; }
+    // smart formatting
+    let disp;
+    if(Math.abs(res) >= 1000000) disp = res.toLocaleString('ru-RU',{maximumFractionDigits:1});
+    else if(Math.abs(res) >= 100)  disp = res.toLocaleString('ru-RU',{maximumFractionDigits:2});
+    else if(Math.abs(res) >= 1)    disp = res.toLocaleString('ru-RU',{maximumFractionDigits:3});
+    else                            disp = res.toLocaleString('ru-RU',{maximumFractionDigits:5});
+    el.textContent = disp + ' ' + t.unit;
+  });
+}
+
+// Закрытие по свайпу вниз
+(()=>{
+  let startY = 0;
+  const sheet = ()=>document.getElementById('convSheet');
+  document.addEventListener('touchstart',e=>{ if(sheet().classList.contains('open')) startY=e.touches[0].clientY; },{passive:true});
+  document.addEventListener('touchend',e=>{ if(sheet().classList.contains('open') && e.changedTouches[0].clientY - startY > 60) closeConvSheet(); },{passive:true});
+})();
+
+
+window.addEventListener('DOMContentLoaded', ()=>{
+  showEmptyState();
+  refreshRate(false);
+  renderUnitsView();
+  startCamera();
+  setInterval(()=>refreshRate(false), 10*60*1000);
+});
+window.addEventListener('beforeunload', stopCamera);
+</script>
+</body>
+</html>
